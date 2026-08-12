@@ -1,0 +1,64 @@
+# MariaDB backend for Nextcloud.
+#
+# Credentials are NOT defined in this file. Create the Secret out-of-band
+# via kubectl before applying this manifest, e.g.:
+#
+#   kubectl create secret generic mariadb-credentials \
+#     --namespace nextcloud \
+#     --from-literal=MYSQL_ROOT_PASSWORD=<CHANGE_ME> \
+#     --from-literal=MYSQL_DATABASE=nextcloud \
+#     --from-literal=MYSQL_USER=nextcloud \
+#     --from-literal=MYSQL_PASSWORD=<CHANGE_ME>
+#
+# This keeps secrets out of version control entirely — nothing sensitive
+# ever needs to be committed to this repo.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb
+  namespace: nextcloud
+  labels:
+    app: mariadb
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # avoid two MariaDB instances writing to the same hostPath volume at once
+  selector:
+    matchLabels:
+      app: mariadb
+  template:
+    metadata:
+      labels:
+        app: mariadb
+    spec:
+      containers:
+        - name: mariadb
+          image: mariadb:11
+          ports:
+            - containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: mariadb-credentials
+          volumeMounts:
+            - name: mariadb-data
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mariadb-data
+          persistentVolumeClaim:
+            claimName: mariadb-data-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mariadb
+  namespace: nextcloud
+spec:
+  selector:
+    app: mariadb
+  ports:
+    - port: 3306
+      targetPort: 3306
+  # ClusterIP (default): MariaDB only needs to be reachable from the
+  # Nextcloud pod inside the cluster, never from outside it.

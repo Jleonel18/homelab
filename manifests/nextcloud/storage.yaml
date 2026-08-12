@@ -1,0 +1,79 @@
+# Static, statically-provisioned storage for Nextcloud + MariaDB.
+#
+# This is a single-node cluster with a dedicated data disk mounted at
+# /mnt/storage on the host, so a dynamic StorageClass/provisioner would be
+# solving a problem that doesn't exist here. Each PV is bound to a specific,
+# known path on that disk instead.
+#
+# storageClassName is intentionally left as an empty string ("") on both the
+# PV and PVC. This disables dynamic provisioning matching entirely and forces
+# Kubernetes to bind the PVC to this exact, pre-created PV rather than trying
+# to satisfy it via a default StorageClass.
+#
+# hostPath volumes only work because this is a single-node cluster — the pod
+# is guaranteed to always land on the one node that actually has this path.
+# This would NOT be a valid pattern on a multi-node cluster.
+
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data-pv
+  namespace: nextcloud
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /mnt/storage/nextcloud/data
+    type: DirectoryOrCreate
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nextcloud-data-pvc
+  namespace: nextcloud
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  resources:
+    requests:
+      storage: 100Gi
+  volumeName: nextcloud-data-pv
+
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mariadb-data-pv
+  namespace: nextcloud
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /mnt/storage/nextcloud/mariadb
+    type: DirectoryOrCreate
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mariadb-data-pvc
+  namespace: nextcloud
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  resources:
+    requests:
+      storage: 20Gi
+  volumeName: mariadb-data-pv

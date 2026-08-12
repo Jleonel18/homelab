@@ -1,0 +1,69 @@
+# Nextcloud application server.
+#
+# Database connection details are read from the same convention as
+# mariadb.yaml: create a Secret out-of-band, never commit it. Nextcloud's
+# official image expects MYSQL_* variables plus a MYSQL_HOST, so we reuse
+# the mariadb-credentials Secret and just add the host explicitly below.
+#
+#   kubectl create secret generic mariadb-credentials \
+#     --namespace nextcloud \
+#     --from-literal=MYSQL_ROOT_PASSWORD=<CHANGE_ME> \
+#     --from-literal=MYSQL_DATABASE=nextcloud \
+#     --from-literal=MYSQL_USER=nextcloud \
+#     --from-literal=MYSQL_PASSWORD=<CHANGE_ME>
+#
+# Exposed via NodePort 30080 so it's reachable from any device on the LAN
+# at http://<YOUR_SERVER_IP>:30080 without needing an Ingress controller.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+  labels:
+    app: nextcloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # avoid two Nextcloud instances writing to the same hostPath volume at once
+  selector:
+    matchLabels:
+      app: nextcloud
+  template:
+    metadata:
+      labels:
+        app: nextcloud
+    spec:
+      containers:
+        - name: nextcloud
+          image: nextcloud:29-apache
+          ports:
+            - containerPort: 80
+          env:
+            - name: MYSQL_HOST
+              value: mariadb.nextcloud.svc.cluster.local
+          envFrom:
+            - secretRef:
+                name: mariadb-credentials
+          volumeMounts:
+            - name: nextcloud-data
+              mountPath: /var/www/html
+      volumes:
+        - name: nextcloud-data
+          persistentVolumeClaim:
+            claimName: nextcloud-data-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  type: NodePort
+  selector:
+    app: nextcloud
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080 # LAN clients: http://<YOUR_SERVER_IP>:30080

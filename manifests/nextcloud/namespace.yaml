@@ -1,0 +1,6 @@
+# Dedicated namespace to keep Nextcloud + MariaDB resources isolated
+# from Pi-hole and any future workloads on the cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nextcloud

@@ -1,0 +1,90 @@
+# Pi-hole: network-wide DNS ad/tracker blocker.
+#
+# hostNetwork: true is required here. Pi-hole needs to answer DNS queries
+# on port 53 at the server's actual IP address so every device on the LAN
+# can point its DNS settings directly at it — a NodePort Service can't do
+# this, since NodePort only remaps high ports (30000-32767) and still sits
+# behind kube-proxy's Service abstraction rather than binding the real host
+# port directly.
+#
+# Because of hostNetwork, the container's ports ARE the host's ports, so no
+# separate Service object is needed (or possible in the usual sense) to
+# expose 53/80 — traffic hits the host interface directly and Linux routes
+# it to whichever process is bound to that port.
+#
+# NOTE: this is also exactly the setup that collided with k3s's bundled
+# Traefik Ingress controller, which claims ports 80/443 on the node's IP
+# via a LoadBalancer Service by default. See docs/traefik-troubleshooting.md
+# for the full incident writeup. Traefik must be disabled
+# (disable: [traefik] in /etc/rancher/k3s/config.yaml) for Pi-hole's web UI
+# to be reachable from other devices on the network.
+#
+# The web UI password is set via Secret, not committed here:
+#
+#   kubectl create secret generic pihole-credentials \
+#     --namespace pihole \
+#     --from-literal=WEBPASSWORD=<CHANGE_ME>
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pihole
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pihole
+  namespace: pihole
+  labels:
+    app: pihole
+spec:
+  replicas: 1 # must stay at 1: hostNetwork + a fixed port means a second replica would collide with the first
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pihole
+  template:
+    metadata:
+      labels:
+        app: pihole
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet # keeps in-cluster DNS resolution working even though the pod uses the host's network namespace
+      containers:
+        - name: pihole
+          image: pihole/pihole:latest
+          env:
+            - name: TZ
+              value: "America/Bogota" # <-- set to your own timezone
+            - name: FTLCONF_LOCAL_IPV4
+              value: "<YOUR_SERVER_IP>" # static IP of the server on the LAN
+          envFrom:
+            - secretRef:
+                name: pihole-credentials
+          ports:
+            - containerPort: 53
+              protocol: TCP
+            - containerPort: 53
+              protocol: UDP
+            - containerPort: 80
+              protocol: TCP
+          volumeMounts:
+            - name: pihole-config
+              mountPath: /etc/pihole
+            - name: dnsmasq-config
+              mountPath: /etc/dnsmasq.d
+      volumes:
+        # Plain hostPath (not PV/PVC) is used here since Pi-hole is a
+        # single, fixed workload tied to hostNetwork/this one node anyway —
+        # there's no reusability benefit to the PV/PVC indirection that
+        # Nextcloud's storage.yaml uses.
+        - name: pihole-config
+          hostPath:
+            path: /mnt/storage/pihole/etc-pihole
+            type: DirectoryOrCreate
+        - name: dnsmasq-config
+          hostPath:
+            path: /mnt/storage/pihole/etc-dnsmasq.d
+            type: DirectoryOrCreate
